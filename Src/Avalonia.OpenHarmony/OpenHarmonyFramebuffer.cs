@@ -31,5 +31,7 @@ public class OpenHarmonyFramebuffer : ILockedFramebuffer
 
     public void Dispose()
     {
+        // The compositor is done with this frame: mark the CPU framebuffer as fresh for the blit.
+        TopLevelImpl.FrameSerial++;
     }
 }

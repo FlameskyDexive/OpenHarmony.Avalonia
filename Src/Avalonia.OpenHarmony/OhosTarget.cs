@@ -3,8 +3,9 @@ using System.Runtime.InteropServices;
 namespace Avalonia.OpenHarmony;
 
 /// <summary>
-///     运行时目标探测（单产物需要自适应时用；常规按 RID 分产物请用编译宏 OHOS_EMULATOR / OHOS_DEVICE）。
-///     判定依据：HarmonyOS 模拟器镜像为 x86/x64，真机为 arm64。
+///     运行时目标探测：模拟器镜像为 x86/x64（DGLES GPU 半虚拟化），真机为 arm64（GPU 直通）。
+///     渲染路径的分流必须走这里（见 AvaloniaXComponent.UseSoftRenderer），不要用按 RID 条件的编译期宏——
+///     `dotnet publish -r` 会把 RuntimeIdentifier 从 ProjectReference 的全局属性里剥掉，后端实际是无 RID 构建的。
 /// </summary>
 public static class OhosTarget
 {

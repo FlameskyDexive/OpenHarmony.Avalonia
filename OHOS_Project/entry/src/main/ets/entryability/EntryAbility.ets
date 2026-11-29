@@ -18,6 +18,28 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
+    // Sticky render-mode knob for the backend: `aa start ... --ps ava_mode <mode>` writes
+    // files/ava_mode.txt once; later launches without the parameter keep using it.
+    // "default" removes the file. Must happen before the XComponent surface is created.
+    const requested = want?.parameters?.['ava_mode'] as string | undefined;
+    if (requested) {
+      const knob = this.context.filesDir + '/ava_mode.txt';
+      try {
+        if (requested === 'default') {
+          fs.unlinkSync(knob);
+        } else {
+          const file = fs.openSync(knob, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+          try {
+            fs.writeSync(file.fd, requested);
+          } finally {
+            fs.closeSync(file);
+          }
+        }
+        hilog.info(DOMAIN, 'testTag', 'ava_mode set to %{public}s', requested);
+      } catch (e) {
+        hilog.error(DOMAIN, 'testTag', 'ava_mode write failed: %{public}s', JSON.stringify(e));
+      }
+    }
     //将文件选择器的触发器注册到.Net中
     avalonia.setStartDocumentViewPicker((maxSelectNumber: number, defaultFilePathUri: string,
       fileSuffixFilters: Array<string>, selectMode: number, authMod: boolean) => {

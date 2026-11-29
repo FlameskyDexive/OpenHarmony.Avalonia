@@ -3,11 +3,8 @@ using System.Runtime.InteropServices;
 using Avalonia.Controls.Embedding;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
-using Avalonia.OpenGL.Egl;
 
 using OpenHarmony.NDK.Bindings.Native;
-
-using Silk.NET.OpenGLES;
 
 namespace Avalonia.OpenHarmony;
 
@@ -17,25 +14,48 @@ public class AvaloniaXComponent<TApp> : XComponent where TApp : Application, new
     private readonly PenDevice _penDevice;
 
     private readonly TouchDevice _touchDevice;
-    private nint display;
-    private EglInterface? egl;
-    private GL? gl;
     public EmbeddableControlRoot? Root;
     public SingleViewLifetime? SingleViewLifetime;
-    private nint surface;
     public TopLevelImpl? TopLevelImpl;
 
-    public bool UseSoftRenderer =
-#if OHOS_EMULATOR
-        // 模拟器(DGLES GPU 半虚拟化): Avalonia 12 的 compositor GL 路径(EglPlatformGraphics)会拖垮系统合成器，
-        // 改走 11.3 时代已验证的软渲染+手工 EGL blit 管线
-        true;
-#elif OHOS_DEVICE
-        // 真机 GPU 直通走 compositor GL
-        false;
-#else
-        false;
-#endif
+    // Render-mode knob (sticky; EntryAbility writes it from the launch parameter `ava_mode`), no rebuild needed.
+    // Used to isolate fault domains when the picture is wrong, so keep it:
+    //   ""          default: software render + native blit (new frames only) on emulators,
+    //               Avalonia's compositor GL on devices
+    //   "egl"       software render + native blit on every vsync
+    //   "ondemand"  same as the default
+    //   "none"      software render, never present: a lit desktop after this proves the compositor is healthy
+    //   "clear"     native blit only (red clear + swap): proves EGL/GLES presentation without Avalonia
+    //   "gpu"       force Avalonia's compositor GL path
+    private readonly string renderMode = ReadRenderMode();
+
+    // Emulator images are x86/x64 with a half-virtualised GPU (DGLES); devices are arm64 with GPU passthrough.
+    // Decided at runtime on purpose: `dotnet publish -r` strips RuntimeIdentifier from project references, so
+    // RID-conditioned compile-time constants never reached this project.
+    private bool UseSoftRenderer => renderMode != "gpu" && (renderMode.Length > 0 || OhosTarget.IsEmulator);
+
+    private bool BlitEnabled => UseSoftRenderer && renderMode != "none";
+
+    private bool blitReady;
+
+    // Bumped by hand per backend build so the device log proves which binary is actually running.
+    internal const string BackendBuild = "m0-final";
+
+    private static string ReadRenderMode()
+    {
+        try
+        {
+            const string path = "/data/storage/el2/base/haps/entry/files/ava_mode.txt";
+            if (File.Exists(path))
+                return File.ReadAllText(path).Trim();
+        }
+        catch (Exception)
+        {
+            // knob is optional
+        }
+
+        return "";
+    }
 
     public AvaloniaXComponent(nint XComponentHandle, nint WindowHandle) : base(XComponentHandle, WindowHandle)
     {
@@ -44,66 +64,34 @@ public class AvaloniaXComponent<TApp> : XComponent where TApp : Application, new
         _mouseDevice = new MouseDevice();
     }
 
-    public void InitOpenGlEnv()
+    public unsafe void InitBlitEnv()
     {
-        egl = new EglInterface("libEGL.so");
-
-        display = egl.GetDisplay(0);
-        if (egl.Initialize(display, out var major, out var minor) == false)
-        {
-            Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "CSharp", "egl.Initialize fail");
-            return;
-        }
-
-        Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "CSharp", "egl init success");
-
-        int[] attributes = [0x3033, 0x0004, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3040, 0x0004, 0x3038];
-        if (egl.ChooseConfig(display, attributes, out var configs, 1, out var choosenConfig) == false)
-        {
-            Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "CSharp", "egl.ChooseConfig fail");
-            return;
-        }
-
-        int[] winAttribs = [0x309D, 0x3089, 0x3038];
-        surface = egl.CreateWindowSurface(display, configs, WindowHandle, winAttribs);
-        if (surface == 0)
-        {
-            Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "CSharp", "egl.CreateWindowSurface fail");
-            return;
-        }
-
-
-        int[] attrib3_list = [0x3098, 2, 0x3038];
-        var sharedEglContext = 0;
-        var context = egl.CreateContext(display, configs, sharedEglContext, attrib3_list);
-        if (egl.MakeCurrent(display, surface, surface, context) == false)
-        {
-            Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "CSharp", "egl.MakeCurrent fail");
-            return;
-        }
-
-
-        gl = GL.GetApi(name =>
-        {
-            var ptr = Marshal.StringToHGlobalAnsi(name);
-            var fun = egl.GetProcAddress(ptr);
-            Marshal.FreeHGlobal(ptr);
-            return fun;
-        });
+        var size = GetSize();
+        var code = OhosBlit.OhosBlit_Create((void*)WindowHandle, (int)size.Width, (int)size.Height);
+        blitReady = code == 0;
+        if (code == 0)
+            Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "CSharp", "blit ready: " + OhosBlit.Query());
+        else
+            Hilog.OH_LOG_ERROR(LogType.LOG_APP, "CSharp", $"OhosBlit_Create failed with {code}: " + OhosBlit.Query());
     }
 
     public override void OnSurfaceCreated()
     {
-        if (UseSoftRenderer) InitOpenGlEnv();
+        Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "CSharp",
+            $"backend build={BackendBuild} mode='{renderMode}' blit={BlitEnabled} soft={UseSoftRenderer} thread={Environment.CurrentManagedThreadId}");
+        if (BlitEnabled) InitBlitEnv();
         var builder = CreateAppBuilder();
         if (UseSoftRenderer)
         {
             builder.UseSoftwareRenderer();
-            if (gl != null) AvaloniaLocator.CurrentMutable.Bind<GL>().ToConstant(gl);
         }
 
         SingleViewLifetime = new SingleViewLifetime();
         builder.AfterApplicationSetup(CreateView).SetupWithLifetime(SingleViewLifetime);
+        // Present only when Avalonia produced a new frame (a full-window texture is ~11 MB; re-uploading it on
+        // every vsync while the UI is idle is pure waste). "egl" forces the old present-every-vsync behaviour.
+        if (TopLevelImpl != null)
+            TopLevelImpl.PresentOnDemand = renderMode != "egl";
 
 
         Root?.StartRendering();
@@ -114,8 +102,21 @@ public class AvaloniaXComponent<TApp> : XComponent where TApp : Application, new
         if (TopLevelImpl == null)
             return;
         base.OnSurfaceRendered(timestamp, targetTimestamp);
+
         TopLevelImpl.Render();
-        if (UseSoftRenderer && egl != null) egl.SwapBuffers(display, surface);
+
+        if (!blitReady)
+            return;
+
+        if (renderMode == "clear")
+        {
+            OhosBlit.OhosBlit_Clear(1f, 0f, 0f, 1f);
+            OhosBlit.OhosBlit_Swap();
+            return;
+        }
+
+        if (TopLevelImpl.TryPresent())
+            OhosBlit.OhosBlit_Swap();
     }
 
     private void CreateView(AppBuilder appBuilder)
@@ -160,13 +161,11 @@ public class AvaloniaXComponent<TApp> : XComponent where TApp : Application, new
                     OH_NativeXComponent_TouchEventType.OH_NATIVEXCOMPONENT_UP => RawPointerEventType.TouchEnd,
                     OH_NativeXComponent_TouchEventType.OH_NATIVEXCOMPONENT_MOVE => RawPointerEventType.TouchUpdate,
                     OH_NativeXComponent_TouchEventType.OH_NATIVEXCOMPONENT_CANCEL => RawPointerEventType.TouchCancel,
-                    _ => throw new NotImplementedException()
+                    _ => RawPointerEventType.TouchCancel
                 };
 
                 var position = new Point(touchEvent.touchPoints[(int)i].x, touchEvent.touchPoints[(int)i].y) /
                                TopLevelImpl.RenderScaling;
-                var modifiers = RawInputModifiers.None;
-                if (type == RawPointerEventType.TouchUpdate) modifiers |= RawInputModifiers.LeftMouseButton;
                 var args = new RawTouchEventArgs(_touchDevice, (ulong)touchEvent.touchPoints[(int)i].timeStamp,
                     TopLevelImpl.InputRoot, type, position, RawInputModifiers.LeftMouseButton, id);
 
@@ -180,10 +179,21 @@ public class AvaloniaXComponent<TApp> : XComponent where TApp : Application, new
     {
         base.OnSurfaceChanged();
         ulong width = 0, height = 0;
-        TopLevelImpl.Resize();
+        TopLevelImpl?.Resize();
         Ace.OH_NativeXComponent_GetXComponentSize((OH_NativeXComponent*)XComponentHandle, (void*)WindowHandle, &width,
             &height);
-        if (UseSoftRenderer && gl != null) gl.Viewport(0, 0, (uint)width, (uint)height);
+        // The surface buffers must follow the new size: the blit is re-created for it.
+        if (BlitEnabled)
+            InitBlitEnv();
+    }
+
+    public override void OnSurfaceDestroyed()
+    {
+        if (blitReady)
+        {
+            OhosBlit.OhosBlit_Destroy();
+            blitReady = false;
+        }
     }
 
     private AppBuilder CreateAppBuilder()

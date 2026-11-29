@@ -14,6 +14,7 @@ public static unsafe class XComponentEntry
     public static Dictionary<IntPtr, XComponent> XComponents = [];
 
     private static long _frameProbe;
+    private static int _frameErrors;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static void OnSurfaceCreated(OH_NativeXComponent* component, void* window)
@@ -29,15 +30,8 @@ public static unsafe class XComponentEntry
         }
         catch (Exception ex)
         {
-            Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "csharp", ex.Message);
-            if (ex.StackTrace != null) Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "csharp", ex.StackTrace);
-
-            if (ex.InnerException != null)
-            {
-                Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "csharp", ex.InnerException.Message);
-                if (ex.InnerException.StackTrace != null)
-                    Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "csharp", ex.InnerException.StackTrace);
-            }
+            // ERROR on purpose: a failure here means the app has no UI at all. Logged at debug it was invisible.
+            Hilog.OH_LOG_ERROR(LogType.LOG_APP, "csharp", "OnSurfaceCreated failed: " + ex);
         }
     }
 
@@ -56,15 +50,9 @@ public static unsafe class XComponentEntry
         }
         catch (Exception ex)
         {
-            Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "csharp", ex.Message);
-            if (ex.StackTrace != null) Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "csharp", ex.StackTrace);
-
-            if (ex.InnerException != null)
-            {
-                Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "csharp", ex.InnerException.Message);
-                if (ex.InnerException.StackTrace != null)
-                    Hilog.OH_LOG_DEBUG(LogType.LOG_APP, "csharp", ex.InnerException.StackTrace);
-            }
+            // Rate limited: this runs on every vsync.
+            if (++_frameErrors <= 5)
+                Hilog.OH_LOG_ERROR(LogType.LOG_APP, "csharp", "OnSurfaceRendered failed: " + ex);
         }
     }
 
