@@ -196,8 +196,16 @@ public class AvaloniaXComponent<TApp> : XComponent where TApp : Application, new
         }
     }
 
+    /// <summary>
+    /// Lets the hosted app add to the AppBuilder (font collections, options, logging) without the backend
+    /// knowing the app. It runs after <see cref="UseOpenHarmony"/>; return the builder it was given.
+    /// </summary>
+    public static Func<AppBuilder, AppBuilder>? CustomizeAppBuilder { get; set; }
+
     private AppBuilder CreateAppBuilder()
     {
-        return AppBuilder.Configure<TApp>().UseOpenHarmony();
+        var builder = AppBuilder.Configure<TApp>().UseOpenHarmony();
+        var customize = CustomizeAppBuilder;
+        return customize != null ? customize(builder) : builder;
     }
 }
