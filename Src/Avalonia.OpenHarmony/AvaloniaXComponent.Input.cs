@@ -5,6 +5,7 @@
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Platform.Storage;
 
 using OpenHarmony.NDK.Bindings.Native;
 
@@ -224,6 +225,56 @@ public partial class AvaloniaXComponent<TApp>
         Key.LWin or Key.RWin => RawInputModifiers.Meta,
         _ => RawInputModifiers.None
     };
+
+    /// <summary>
+    /// A drag over the view: entered, moved, left or dropped. The app's ArkTS side reports it from the XComponent's
+    /// drag events; <paramref name="paths"/> are files (or folders) as paths in the app's sandbox, which the ArkTS
+    /// side copies there from what the other app offers, and <paramref name="text"/> what a drop of text brought.
+    /// <paramref name="position"/> is where it happened, in vp relative to the view, which are Avalonia's units.
+    /// </summary>
+    public void DispatchDragEvent(RawDragEventType type, Point position, IReadOnlyList<string> paths, string? text)
+    {
+        if (!HasTarget)
+            return;
+
+        var data = new DataTransfer();
+        foreach (var path in paths)
+            data.Add(DataTransferItem.CreateFile(new LocalItem(path)));
+        if (text is not null)
+            data.Add(DataTransferItem.CreateText(text));
+
+        TopLevelImpl!.Input!(new RawDragEvent(DragDropDevice.Instance, type, TopLevelImpl.InputRoot!, position, data,
+            DragDropEffects.Copy, _keyModifiers | _mouseButtons));
+    }
+
+    /// <summary>A file or folder of the app's sandbox by its path: what a drop offers as a file.</summary>
+    private sealed class LocalItem(string path) : IStorageItem
+    {
+        public string Name => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(path));
+
+        public Uri Path => new Uri(System.IO.Path.GetFullPath(path));
+
+        public bool CanBookmark => false;
+
+        public Task<StorageItemProperties> GetBasicPropertiesAsync()
+        {
+            var info = new FileInfo(path);
+            var size = info.Exists ? info.Length : 0;
+            return Task.FromResult(new StorageItemProperties((ulong)size, info.LastWriteTimeUtc));
+        }
+
+        public Task<string?> SaveBookmarkAsync() => Task.FromResult<string?>(null);
+
+        public Task<IStorageFolder?> GetParentAsync() => Task.FromResult<IStorageFolder?>(null);
+
+        public Task DeleteAsync() => Task.CompletedTask;
+
+        public Task<IStorageItem?> MoveAsync(IStorageFolder destination) => throw new NotSupportedException();
+
+        public void Dispose()
+        {
+        }
+    }
 
     /// <summary>The view got or lost the keyboard focus: what is held is forgotten, since a release may never arrive.</summary>
     public void FocusChanged(bool focused)

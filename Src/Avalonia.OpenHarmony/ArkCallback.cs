@@ -8,7 +8,7 @@ using OpenHarmony.NDK.Bindings.Native;
 
 namespace Avalonia.OpenHarmony;
 
-internal sealed unsafe class ArkCallback
+public sealed unsafe class ArkCallback
 {
     private readonly napi_env _env;
     private readonly napi_ref _reference;
@@ -45,8 +45,14 @@ internal sealed unsafe class ArkCallback
         if (node_api.napi_get_cb_info(env, info, &argc, args, null, null) != napi_status.napi_ok || argc < 1)
             return null;
 
+        return StringValue(env, args[0]);
+    }
+
+    /// <summary>A JS string as .NET's; null for undefined or null, empty for anything else that is not a string.</summary>
+    public static string? StringValue(napi_env env, napi_value value)
+    {
         napi_valuetype type = default;
-        if (node_api.napi_typeof(env, args[0], &type) != napi_status.napi_ok)
+        if (node_api.napi_typeof(env, value, &type) != napi_status.napi_ok)
             return null;
         if (type is napi_valuetype.napi_undefined or napi_valuetype.napi_null)
             return null;
@@ -54,11 +60,11 @@ internal sealed unsafe class ArkCallback
             return string.Empty;
 
         ulong length = 0;
-        node_api.napi_get_value_string_utf8(env, args[0], null, 0, &length);
+        node_api.napi_get_value_string_utf8(env, value, null, 0, &length);
         var bytes = new byte[length + 1];
         fixed (byte* pointer = bytes)
         {
-            if (node_api.napi_get_value_string_utf8(env, args[0], (sbyte*)pointer, (ulong)bytes.Length, &length) != napi_status.napi_ok)
+            if (node_api.napi_get_value_string_utf8(env, value, (sbyte*)pointer, (ulong)bytes.Length, &length) != napi_status.napi_ok)
                 return null;
         }
 
