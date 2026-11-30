@@ -99,15 +99,60 @@ public sealed unsafe class ArkCallback
     }
 
     /// <summary>Calls the function with one argument: a string, or undefined for null.</summary>
-    public void Invoke(string? argument)
+    public void Invoke(string? argument) => Invoke(String(_env, argument));
+
+    /// <summary>Calls the function with one argument: a number.</summary>
+    public void Invoke(double number) => Invoke(Number(_env, number));
+
+    /// <summary>Calls the function with a number, a string and an array of strings.</summary>
+    public void Invoke(int number, string text, IReadOnlyList<string> array) =>
+        Invoke(Number(_env, number), String(_env, text), TextArray(_env, array));
+
+    /// <summary>Calls the function with arguments already made (a string, a number, an array: the helpers below).</summary>
+    public void Invoke(params napi_value[] arguments)
     {
         napi_value function = default, result = default;
         if (node_api.napi_get_reference_value(_env, _reference, &function) != napi_status.napi_ok)
             return;
 
-        var argv = stackalloc napi_value[1];
-        argv[0] = String(_env, argument);
-        node_api.napi_call_function(_env, default, function, 1, argv, &result);
+        fixed (napi_value* pointer = arguments)
+            node_api.napi_call_function(_env, default, function, (ulong)arguments.Length, pointer, &result);
+    }
+
+    /// <summary>The arguments of the call <paramref name="info"/> describes (at most <paramref name="capacity"/>), and how many there were.</summary>
+    public static int Arguments(napi_env env, napi_callback_info info, napi_value* values, int capacity)
+    {
+        ulong argc = (ulong)capacity;
+        if (node_api.napi_get_cb_info(env, info, &argc, values, null, null) != napi_status.napi_ok)
+            return 0;
+        return (int)argc;
+    }
+
+    /// <summary>A number argument: 0 when it isn't one, or isn't there.</summary>
+    public static double NumberValue(napi_env env, napi_value value)
+    {
+        double number = 0;
+        return node_api.napi_get_value_double(env, value, &number) == napi_status.napi_ok ? number : 0;
+    }
+
+    public static napi_value Number(napi_env env, double number)
+    {
+        napi_value value = default;
+        node_api.napi_create_double(env, number, &value);
+        return value;
+    }
+
+    /// <summary>A string, or undefined for null.</summary>
+    public static napi_value Text(napi_env env, string? text) => String(env, text);
+
+    /// <summary>An array of strings.</summary>
+    public static napi_value TextArray(napi_env env, IReadOnlyList<string> items)
+    {
+        napi_value array = default;
+        node_api.napi_create_array_with_length(env, (ulong)items.Count, &array);
+        for (var i = 0; i < items.Count; i++)
+            node_api.napi_set_element(env, array, (uint)i, String(env, items[i]));
+        return array;
     }
 }
 
