@@ -37,7 +37,11 @@ public class OpenHarmonyPlatform
             .Bind<ICursorFactory>().ToSingleton<CursorFactory>()
             .Bind<OpenHarmonyPlatformThreading>().ToConstant(threading)
             .Bind<IKeyboardDevice>().ToSingleton<OpenHarmonyKeyboardDevice>()
-            .Bind<IPlatformSettings>().ToSingleton<OpenHarmonyPlatformSettings>();
+            .Bind<IPlatformSettings>().ToSingleton<OpenHarmonyPlatformSettings>()
+            // Windows as objects over the one view (EmbeddedWindowingPlatform): the app shows their content itself.
+            .Bind<IWindowingPlatform>().ToSingleton<EmbeddedWindowingPlatform>()
+            // Window icons are loaded from XAML (Icon="…"): kept as pictures, never drawn by the system.
+            .Bind<IPlatformIconLoader>().ToSingleton<EmbeddedIconLoader>();
 
         // Avalonia 12: Compositor 从 locator 解析 IRenderLoop，缺失则渲染循环不跑（黑屏）。
         // 用我们的手动泵 timer（XComponent 帧回调驱动）组装 DefaultRenderLoop。

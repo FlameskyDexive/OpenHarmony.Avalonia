@@ -44,8 +44,12 @@ public class TopLevelImpl : ITopLevelImpl, EglGlPlatformSurface.IEglWindowGlPlat
 
     private readonly OpenHarmonyStorageProvider _openHarmonyStorageProvider;
 
+    /// <summary>The view's top level: what the windows made over it (EmbeddedWindowImpl) take the scale and the features of.</summary>
+    internal static TopLevelImpl? Main { get; private set; }
+
     public unsafe TopLevelImpl(IntPtr xcomponent, IntPtr window)
     {
+        Main ??= this;
         Window = window;
         XComponent = xcomponent;
         ulong width = 0, height = 0;
@@ -166,6 +170,8 @@ public class TopLevelImpl : ITopLevelImpl, EglGlPlatformSurface.IEglWindowGlPlat
         if (featureType == typeof(IInputPane)) return _openHarmonyInputPane;
 
         if (featureType == typeof(IStorageProvider)) return _openHarmonyStorageProvider;
+
+        if (featureType == typeof(IScreenImpl)) return ViewScreenImpl.Instance;
 
         // todo
         return null;
