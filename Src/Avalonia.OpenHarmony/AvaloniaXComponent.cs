@@ -8,7 +8,7 @@ using OpenHarmony.NDK.Bindings.Native;
 
 namespace Avalonia.OpenHarmony;
 
-public class AvaloniaXComponent<TApp> : XComponent where TApp : Application, new()
+public partial class AvaloniaXComponent<TApp> : XComponent where TApp : Application, new()
 {
     private readonly MouseDevice _mouseDevice;
     private readonly PenDevice _penDevice;

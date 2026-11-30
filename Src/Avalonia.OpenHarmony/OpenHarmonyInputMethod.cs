@@ -659,6 +659,12 @@ public unsafe class OpenHarmonyInputMethod : ITextInputMethodImpl
     /// <param name="start"></param>
     /// <param name="end"></param>
     /// <returns></returns>
+    /// <summary>
+    /// True while the input method is composing (it shows preview text): the keys of a hardware keyboard then
+    /// belong to its composition, and are not turned into text of their own (<see cref="AvaloniaXComponent{TApp}.DispatchKeyEvent"/>).
+    /// </summary>
+    internal static bool IsComposing { get; set; }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int input_method_harmony_set_preview_text(InputMethod_TextEditorProxy* textEditorProxy, char* text,
         ulong length, int start, int end)
@@ -668,6 +674,7 @@ public unsafe class OpenHarmonyInputMethod : ITextInputMethodImpl
         {
             if (_client.SupportsPreedit is false) return 0;
             var preeditText = Marshal.PtrToStringUni((IntPtr)text, (int)length);
+            IsComposing = !string.IsNullOrEmpty(preeditText);
 
             Dispatcher.UIThread.Post(() =>
             {
@@ -696,6 +703,7 @@ public unsafe class OpenHarmonyInputMethod : ITextInputMethodImpl
     private static void input_method_harmony_finish_text_preview(InputMethod_TextEditorProxy* textEditorProxy)
     {
         OHDebugHelper.Debug("输入法结束预上屏时触发的函数。");
+        IsComposing = false;
         if (_client is null) return;
         if (_client.SupportsPreedit is false) return;
         Dispatcher.UIThread.Post(() => _client?.SetPreeditText(null));
