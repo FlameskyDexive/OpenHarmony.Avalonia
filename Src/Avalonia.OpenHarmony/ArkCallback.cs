@@ -104,6 +104,9 @@ public sealed unsafe class ArkCallback
     /// <summary>Calls the function with one argument: a number.</summary>
     public void Invoke(double number) => Invoke(Number(_env, number));
 
+    /// <summary>Calls the function with a string and a number.</summary>
+    public void Invoke(string text, double number) => Invoke(String(_env, text), Number(_env, number));
+
     /// <summary>Calls the function with a number, a string and an array of strings.</summary>
     public void Invoke(int number, string text, IReadOnlyList<string> array) =>
         Invoke(Number(_env, number), String(_env, text), TextArray(_env, array));
